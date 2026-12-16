@@ -9,7 +9,7 @@ import { checkClient,audit,type Actor } from './care-service';
 import { dateSchema,suggestionsFromText } from './care';
 const exec=promisify(execFile);
 // Document converters do not inherit authentication or email credentials.
-const converterEnv=()=>({PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,LANG:'C.UTF-8',OMP_THREAD_LIMIT:'1',TEMP:tmpdir(),TMP:tmpdir(),TMPDIR:tmpdir()});
+const converterEnv=()=>({NODE_ENV:process.env.NODE_ENV||'production',PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,LANG:'C.UTF-8',OMP_THREAD_LIMIT:'1',TEMP:tmpdir(),TMP:tmpdir(),TMPDIR:tmpdir()});
 export const documentRoot=()=>path.resolve(process.env.CARE_DOCUMENT_DIR||'private/care-documents');
 export async function documentBytes(key:string){if(!/^[a-f0-9-]{36}\.(pdf|png|jpg|txt)$/.test(key))throw new Error('Invalid document key.');return readFile(path.join(documentRoot(),key));}
 export async function extractDocument(key:string,mime:string){
