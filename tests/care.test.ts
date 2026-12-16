@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { dueTimes,localInstant,suggestionsFromText,actionSchema } from '../lib/care';
+const base={frequency:'DAILY',startDate:'2026-01-01',endDate:null,localTime:'09:00',timezone:'America/Los_Angeles',intervalHours:1,createdAt:new Date('2026-01-01T00:00:00Z')};
+assert.equal(localInstant('2026-03-08','02:30',base.timezone).toISOString(),'2026-03-08T10:00:00.000Z');
+assert.equal(localInstant('2026-11-01','01:30',base.timezone).toISOString(),'2026-11-01T08:30:00.000Z');
+let times=dueTimes({...base,frequency:'HOURLY',startDate:'2026-03-07',localTime:'00:00'},new Date('2026-03-08T08:00:00Z'),new Date('2026-03-09T07:00:00Z'));
+assert.equal(times.length,23);assert.equal(new Set(times.map(t=>+t)).size,23);
+times=dueTimes({...base,frequency:'HOURLY',startDate:'2026-10-31',localTime:'00:00'},new Date('2026-11-01T07:00:00Z'),new Date('2026-11-02T08:00:00Z'));assert.equal(times.length,25);
+times=dueTimes({...base,frequency:'MONTHLY',startDate:'2026-01-31'},new Date('2026-02-01T00:00:00Z'),new Date('2026-03-01T00:00:00Z'));assert.equal(times.length,1);assert.equal(times[0].toISOString(),'2026-02-28T17:00:00.000Z');
+assert.equal(dueTimes({...base,frequency:'AS_NEEDED'},new Date('2026-01-01'),new Date('2026-01-02')).length,0);
+assert.equal(dueTimes({...base,createdAt:new Date('2026-02-01')},new Date('2026-01-01'),new Date('2026-01-02')).length,0);
+const suggestions=suggestionsFromText('Assist with bathing daily.\fMedication order requires clarification.');assert.equal(suggestions[0].proposedFrequency,'DAILY');assert.equal(suggestions[1].proposedFrequency,null);assert.equal(suggestions[1].page,2);
+assert.throws(()=>actionSchema.parse({title:'Medication',instructions:'Review authorized source',category:'MEDICATION',frequency:'DAILY',localTime:'09:00',timezone:'UTC',startDate:'2026-01-01'}));
+console.log('PASS: DST gaps/repeated hours, hourly deduplication, month-end, no historical/as-needed auto-tasks, grounded suggestions and medication guard.');

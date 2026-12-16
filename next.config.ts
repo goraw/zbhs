@@ -9,6 +9,7 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: true
   },
   experimental: {
+    cpus: 1, // Bound build workers on the shared, small Lightsail host.
     serverActions: {
       bodySizeLimit: "2mb"
     }

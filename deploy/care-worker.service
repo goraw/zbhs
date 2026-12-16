@@ -1,0 +1,13 @@
+[Unit]
+Description=CBHS care scheduler and notification outbox
+After=network-online.target
+[Service]
+Type=oneshot
+# Adjust these checkout paths to the approved CBHS deployment before installation.
+WorkingDirectory=/opt/zbhs/app
+EnvironmentFile=/opt/zbhs/app/.env
+ExecStart=/usr/bin/npm run care:worker
+User=zbhs
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077

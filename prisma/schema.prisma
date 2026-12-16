@@ -53,6 +53,8 @@ model User {
   monthlyReports     MonthlyProgress[]
   monthlyRevisions   MonthlyProgressRevision[]
   dailyCareNotes     DailyCareNote[]
+  careAssignments CareClientAccess[]
+  careOutcomes CareOutcome[]
 }
 
 model WorkShift {
@@ -107,6 +109,9 @@ model Client {
   weeklySummaries   WeeklySummary[]
   monthlyReports    MonthlyProgress[]
   dailyCareNotes    DailyCareNote[]
+  careDocuments CareDocument[]
+  careActions CareAction[]
+  careAssignments CareClientAccess[]
 }
 
 model DailyCareNote {
@@ -269,4 +274,133 @@ model AuditLog {
   @@index([userId])
   @@index([action])
   @@index([timestamp])
+}
+
+
+model CareClientAccess {
+  clientId String
+  userId String
+  client Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@id([clientId, userId])
+}
+
+model CareDocument {
+  id String @id @default(cuid())
+  clientId String
+  title String
+  kind String
+  documentDate String
+  receivedAt DateTime @default(now())
+  uploadedBy String
+  storageKey String @unique
+  originalName String
+  mime String
+  size Int
+  sha256 String
+  status String @default("PROCESSING")
+  text String @default("")
+  extractionNote String @default("")
+  extractionStartedAt DateTime?
+  client Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  suggestions CareSuggestion[]
+  actions CareAction[]
+  @@index([clientId, documentDate])
+}
+
+model CareSuggestion {
+  id String @id @default(cuid())
+  documentId String
+  template String
+  excerpt String
+  page Int?
+  proposedFrequency String?
+  status String @default("PENDING")
+  reviewedBy String?
+  reviewedAt DateTime?
+  document CareDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  @@index([documentId, status])
+}
+
+model CareAction {
+  id String @id @default(cuid())
+  clientId String?
+  documentId String?
+  suggestionId String? @unique
+  title String
+  instructions String
+  category String
+  frequency String
+  intervalHours Int @default(1)
+  localTime String
+  timezone String @default("America/Los_Angeles")
+  startDate String
+  endDate String?
+  graceMinutes Int @default(30)
+  critical Boolean @default(false)
+  assignedTo String?
+  active Boolean @default(true)
+  approvedBy String
+  createdAt DateTime @default(now())
+  stoppedAt DateTime?
+  client Client? @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  document CareDocument? @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  occurrences CareOccurrence[]
+  @@index([clientId, active])
+}
+
+model CareOccurrence {
+  id String @id @default(cuid())
+  actionId String
+  dueAt DateTime
+  windowEnd DateTime
+  status String @default("PENDING")
+  version Int @default(1)
+  action CareAction @relation(fields: [actionId], references: [id], onDelete: Restrict)
+  outcomes CareOutcome[]
+  @@unique([actionId, dueAt])
+  @@index([status, windowEnd])
+}
+
+model CareOutcome {
+  id String @id @default(cuid())
+  occurrenceId String
+  staffId String
+  outcome String
+  note String
+  occurredAt DateTime
+  recordedAt DateTime @default(now())
+  previousStatus String
+  version Int
+  occurrence CareOccurrence @relation(fields: [occurrenceId], references: [id], onDelete: Restrict)
+  staff User @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  @@unique([occurrenceId, version])
+}
+
+model CareNotification {
+  id String @id @default(cuid())
+  key String @unique
+  kind String
+  occurrenceId String?
+  subject String
+  body String
+  status String @default("PENDING")
+  attempts Int @default(0)
+  availableAt DateTime @default(now())
+  sentAt DateTime?
+  lastError String @default("")
+  leaseUntil DateTime?
+  leaseToken String?
+  createdAt DateTime @default(now())
+  @@index([status, availableAt])
+}
+
+model CareSettings {
+  id String @id @default("facility")
+  timezone String @default("America/Los_Angeles")
+  summaryTime String @default("21:00")
+  adminEmail String @default("")
+  emailEnabled Boolean @default(false)
+  lastSweepAt DateTime?
+  updatedAt DateTime @updatedAt
 }

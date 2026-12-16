@@ -14,6 +14,7 @@ export function AppSidebar({ user }: { user: SidebarUser }) {
     ["/logs", "CBHS Behavior Logs", ClipboardList],
     ["/weekly", "CBHS Weekly Summary", CalendarDays],
     ["/daily-notes", "Daily Care Notes", BookOpen],
+    ["/care", "Care Management", ClipboardList],
     ["/monthly", "Monthly Progress", ClipboardList],
     ["/schedule", user.role === "SUPER_ADMIN" ? "HR & Staffing" : "My Schedule", CalendarDays],
     ...(user.role === "SUPER_ADMIN" ? [["/reports", "Staff Reports", BarChart3] as const] : []),
