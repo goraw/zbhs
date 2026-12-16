@@ -12,7 +12,8 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "tsx prisma/seed.ts",
     "care:worker": "tsx scripts/care-worker.ts",
-    "care:test": "tsx tests/care.test.ts"
+    "care:test": "tsx tests/care.test.ts",
+    "care:documents": "tsx scripts/care-worker.ts --documents"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

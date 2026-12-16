@@ -20,7 +20,7 @@ Implemented in an isolated copy of the current CBHS source. Production, the orig
 3. Set `CARE_DOCUMENT_DIR` to an absolute protected directory outside public assets and Git. Keep it writable only by the service account and include it in encrypted backup/restoration procedures.
 4. For extraction, install Poppler and Tesseract locally (Ubuntu packages `poppler-utils tesseract-ocr`). Optional executable paths: `CARE_PDFTOTEXT`, `CARE_PDFINFO`, `CARE_PDFTOPPM`, `CARE_TESSERACT`; optional `CARE_OCR_LANGUAGE`, default `eng`. Never configure shell commands here; each setting is an executable path and subprocesses run without a shell. OCR should run with appropriate memory/storage limits on the deployment host. Uploads are limited to 10 MB. Long scanned PDFs require a verified transcript.
 5. Start the application; administrators grant resident care access under Care Management > Administration. Existing staff do not automatically get all resident-care access. Add shared or resident-specific actions and review document suggestions.
-6. Schedule `npm run care:worker` once per minute through the included systemd timer or another server scheduler. This works with the app browser closed. A single sweep handles up to seven days of downtime; the worker loops persisted catch-up windows before summarizing.
+6. Schedule `npm run care:worker` once per minute through the included systemd timer or another server scheduler. Separately schedule `npm run care:documents` using the document-worker timer; long OCR runs must not delay critical-alert checks. This works with the app browser closed. A single sweep handles up to seven days of downtime; the worker loops persisted catch-up windows before summarizing.
 
 ## Email adapter (disabled until configured)
 

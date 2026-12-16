@@ -1,0 +1,12 @@
+[Unit]
+Description=CBHS private document extraction (separate from alert checks)
+After=network-online.target
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/zbhs/app
+EnvironmentFile=/opt/zbhs/app/.env
+ExecStart=/usr/bin/npm run care:documents
+User=zbhs
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077

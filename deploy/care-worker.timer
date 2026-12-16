@@ -2,7 +2,7 @@
 Description=Check care tasks and notifications every minute
 [Timer]
 OnBootSec=1min
-OnUnitActiveSec=1min
+OnUnitInactiveSec=1min
 Persistent=true
 Unit=care-worker.service
 [Install]

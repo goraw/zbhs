@@ -1,0 +1,9 @@
+[Unit]
+Description=Process queued care documents serially
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+Persistent=true
+Unit=care-documents.service
+[Install]
+WantedBy=timers.target
