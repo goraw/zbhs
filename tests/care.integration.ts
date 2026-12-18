@@ -5,12 +5,31 @@ import { prisma } from '../lib/prisma';
 import { approveAction,materialize,recordOutcome,stopAction,requestAsNeeded,clientScope } from '../lib/care-service';
 import { sweepCare,deliverCareNotifications } from '../lib/care-worker';
 import { storeDocument,processPendingDocuments } from '../lib/care-documents';
+import { saveResident } from '../lib/care-residents';
+import { createHandoff,acknowledgeHandoff,resolveHandoff,saveCareProfile,handoffScope } from '../lib/care-handoff';
 async function main(){
  assert.ok(process.env.DATABASE_URL?.includes('care-test-'),'Use a fresh synthetic care-test-* database.');
  const admin=await prisma.user.create({data:{name:'Synthetic Admin',username:'care-admin',passwordHash:'unused',role:'SUPER_ADMIN'}}),staff=await prisma.user.create({data:{name:'Synthetic Staff',username:'care-staff',passwordHash:'unused',role:'STAFF'}}),other=await prisma.user.create({data:{name:'Synthetic Other',username:'care-other',passwordHash:'unused',role:'STAFF'}});
  const resident=await prisma.client.create({data:{name:'Synthetic Resident',clientId:'CARE-TEST-1',authorizationTier:'TEST'}}),privateClient=await prisma.client.create({data:{name:'Other synthetic resident',clientId:'CARE-TEST-2',authorizationTier:'TEST'}});
  await prisma.careClientAccess.create({data:{clientId:resident.id,userId:staff.id}});
  assert.equal(await prisma.client.count({where:clientScope(staff)}),1);
+ await assert.rejects(saveCareProfile(staff,{clientId:resident.id}),/Administrator/);
+ await saveCareProfile(admin,{clientId:resident.id,room:'101',careSummary:'Synthetic care summary',diet:'Verified synthetic diet',mobility:'Synthetic assistance',allergies:'Not yet verified',fallRisk:'UNKNOWN'});
+ assert.equal((await prisma.careResidentProfile.findUniqueOrThrow({where:{clientId:resident.id}})).room,'101');
+ const handoff=await createHandoff(staff,{clientId:resident.id,title:'Synthetic handoff',body:'Synthetic follow-up for testing.',date:'2026-12-17',shift:'DAY',category:'CARE_OBSERVATION',followUp:true});
+ const sharedNote=await createHandoff(staff,{clientId:null,title:'Shared routine note',body:'Synthetic facility communication.',date:'2026-12-17',shift:'NIGHT',category:'SHIFT_UPDATE',followUp:false});
+ await assert.rejects(createHandoff(other,{clientId:resident.id,title:'Denied handoff',body:'Should not access this resident.',date:'2026-12-17',shift:'DAY',category:'SHIFT_UPDATE',followUp:false}),/assigned/);
+ await assert.rejects(acknowledgeHandoff(other,handoff.id),/access/);
+ await acknowledgeHandoff(staff,handoff.id);await acknowledgeHandoff(staff,handoff.id);
+ assert.equal(await prisma.careHandoffAcknowledgement.count({where:{handoffId:handoff.id}}),1);
+ assert.equal((await prisma.careHandoff.findUniqueOrThrow({where:{id:handoff.id}})).resolvedAt,null);
+ await acknowledgeHandoff(other,sharedNote.id);
+ assert.equal(await prisma.careHandoff.count({where:{AND:[handoffScope(other),{OR:[{date:'2026-12-17'},{followUp:true,resolvedAt:null}]}]}}),1);
+ await assert.rejects(resolveHandoff(staff,handoff.id),/Administrator/);
+ await resolveHandoff(admin,handoff.id);
+ assert.ok((await prisma.careHandoff.findUniqueOrThrow({where:{id:handoff.id}})).resolvedAt);
+ await assert.rejects(resolveHandoff(admin,handoff.id),/already/);
+
  const doc=await storeDocument(staff,new File(['Assist with bathing daily.\n\nMedication instructions need review.'],'assessment.txt',{type:'text/plain'}),{clientId:resident.id,title:'Synthetic assessment',kind:'ASSESSMENT',documentDate:'2026-12-15'});
  await assert.rejects(storeDocument(other,new File(['A private resident document'],'private.txt'),{clientId:resident.id,title:'Private',kind:'PCP',documentDate:'2026-12-15'}),/assigned/);
  assert.equal(await prisma.careSuggestion.count({where:{documentId:doc}}),0);await processPendingDocuments(1);assert.equal(await prisma.careSuggestion.count({where:{documentId:doc}}),2);assert.equal(await prisma.careAction.count(),0);
@@ -41,6 +60,29 @@ async function main(){
  const failed=await prisma.careNotification.create({data:{key:'ambiguous',kind:'CRITICAL',subject:'Test',body:'Synthetic'}});globalThis.fetch=(async()=>{throw Error('simulated timeout');}) as typeof fetch;
  try{await deliverCareNotifications();assert.equal((await prisma.careNotification.findUniqueOrThrow({where:{id:failed.id}})).status,'REVIEW');}finally{globalThis.fetch=savedFetch;}
  assert.equal(await prisma.cBHSEntry.count(),0);assert.equal(await prisma.dailyCareNote.count(),0);
- console.log('PASS: private documents, suggestions await approval, active plans, client isolation, recurring deduplication, immutable corrections, critical guards, PRN, notification idempotency and ambiguous-delivery review.');
+ const existingLog=await prisma.cBHSEntry.create({data:{clientId:resident.id,staffId:staff.id,date:now,startTime:now,endTime:now,durationMinutes:0,summativeNote:'Synthetic pre-existing CBHS history.'}});
+ const existingDailyNote=await prisma.dailyCareNote.create({data:{clientId:resident.id,staffId:staff.id,date:'2026-12-17',note:'Synthetic pre-existing daily note.'}});
+ const existingMonthly=await prisma.monthlyProgress.create({data:{clientId:resident.id,staffId:admin.id,month:'2026-12',authorName:'Synthetic Admin',content:'Synthetic pre-existing monthly progress.'}});
+ const originalResident=await prisma.client.findUniqueOrThrow({where:{id:resident.id}});
+ const recordInput={id:resident.id,expectedUpdatedAt:originalResident.updatedAt.toISOString(),name:'Updated synthetic resident',dob:'',medicaidId:'SYNTHETIC-ONLY-123',authorizationTier:'Updated synthetic tier'};
+ await assert.rejects(saveResident(staff,recordInput),/Administrator/);
+ const updatedResident=await saveResident(admin,recordInput);
+ assert.equal(updatedResident.id,resident.id);assert.equal(updatedResident.clientId,originalResident.clientId);
+ assert.equal((await prisma.cBHSEntry.findUniqueOrThrow({where:{id:existingLog.id}})).summativeNote,existingLog.summativeNote);
+ assert.equal((await prisma.dailyCareNote.findUniqueOrThrow({where:{id:existingDailyNote.id}})).note,existingDailyNote.note);
+ assert.equal((await prisma.monthlyProgress.findUniqueOrThrow({where:{id:existingMonthly.id}})).content,existingMonthly.content);
+ assert.equal(updatedResident.name,'Updated synthetic resident');assert.equal(updatedResident.dob,null);
+ assert.equal((await prisma.careDocument.findUniqueOrThrow({where:{id:doc}})).clientId,resident.id);
+ assert.equal((await prisma.careAction.findUniqueOrThrow({where:{id:action.id}})).clientId,resident.id);
+ assert.equal(await prisma.careOutcome.count({where:{occurrenceId:task.id}}),2);
+ assert.equal(await prisma.careClientAccess.count({where:{clientId:resident.id,userId:staff.id}}),1);
+ assert.equal((await prisma.careResidentProfile.findUniqueOrThrow({where:{clientId:resident.id}})).room,'101');
+ await assert.rejects(saveResident(admin,recordInput),/another user/);
+ await assert.rejects(saveResident(admin,{name:'Duplicate synthetic resident',dob:'',medicaidId:'SYNTHETIC-ONLY-123',authorizationTier:''}),/Medicaid ID/);
+ const addedResident=await saveResident(admin,{name:'New synthetic resident',dob:'',medicaidId:'',authorizationTier:''});
+ assert.match(addedResident.clientId,/^[0-9]{4}$/);assert.notEqual(addedResident.id,resident.id);
+ assert.equal(await prisma.careClientAccess.count({where:{clientId:addedResident.id}}),0);
+
+ console.log('PASS: shared resident edits preserve IDs/history, stale edit protection, duplicate Medicaid guards, resident profile permissions, handoff isolation, idempotent acknowledgements, admin-only follow-up resolution, private documents, suggestions await approval, active plans, client isolation, recurring deduplication, immutable corrections, critical guards, PRN, notification idempotency and ambiguous-delivery review.');
 }
 main().finally(()=>prisma.$disconnect());

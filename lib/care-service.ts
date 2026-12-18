@@ -5,7 +5,7 @@ import type { Prisma } from '@prisma/client';
 export type Actor={id:string;role:string};
 export function clientScope(actor:Actor){return actor.role==='SUPER_ADMIN'?{}:{careAssignments:{some:{userId:actor.id}}};}
 export function actionScope(actor:Actor):Prisma.CareActionWhereInput{return actor.role==='SUPER_ADMIN'?{}:{OR:[{clientId:null},{client:clientScope(actor)}]};}
-export async function activeActor(id:string){const user=await prisma.user.findUnique({where:{id},select:{id:true,role:true,isActive:true}});if(!user?.isActive)throw new Error('An active staff account is required.');return user;}
+export async function activeActor(id:string){const user=await prisma.user.findUnique({where:{id},select:{id:true,name:true,role:true,isActive:true}});if(!user?.isActive)throw new Error('An active staff account is required.');return user;}
 export function admin(actor:Actor){if(actor.role!=='SUPER_ADMIN')throw new Error('Administrator approval is required.');}
 export async function checkClient(tx:Prisma.TransactionClient,actor:Actor,clientId:string){if(!await tx.client.findFirst({where:{id:clientId,...clientScope(actor)}}))throw new Error('Resident not found or not assigned to you.');}
 export async function audit(tx:Prisma.TransactionClient,actor:Actor,action:string,id:string){await tx.auditLog.create({data:{userId:actor.id,action,details:`Care management record ${id}.`}});}

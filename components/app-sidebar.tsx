@@ -8,22 +8,21 @@ type SidebarUser = { name?: string | null; role: "SUPER_ADMIN" | "STAFF" };
 
 export function AppSidebar({ user }: { user: SidebarUser }) {
   const links = [
-    ["/dashboard", "Dashboard", LayoutDashboard],
-    ["/clients", "Residents", Users],
-    ["/behaviors", "Behaviors", BookOpen],
-    ["/logs", "CBHS Behavior Logs", ClipboardList],
-    ["/weekly", "CBHS Weekly Summary", CalendarDays],
-    ["/daily-notes", "Daily Care Notes", BookOpen],
-    ["/care", "Care Management", ClipboardList],
-    ["/monthly", "Monthly Progress", ClipboardList],
+    ["/care", "Today's Care", LayoutDashboard],
+    ["/care?view=schedule", "Daily Schedule", CalendarDays],
+    ["/cbhs", "CBHS", ClipboardList],
+    ["/care?view=residents", "Residents & Care Plans", Users],
+    ["/care?view=handoff", "Shift Notes", BookOpen],
+    ["/care?view=documents", "Documents", BookOpen],
+    ["/care?view=reports", "Care Reports", BarChart3],
     ["/schedule", user.role === "SUPER_ADMIN" ? "HR & Staffing" : "My Schedule", CalendarDays],
     ...(user.role === "SUPER_ADMIN" ? [["/reports", "Staff Reports", BarChart3] as const] : []),
     ["/audit", "Audit Trail", FileClock],
-    ...(user.role === "SUPER_ADMIN" ? [["/admin/users", "User Management", Shield] as const] : [])
+    ...(user.role === "SUPER_ADMIN" ? [["/care?view=settings", "Care Administration", Shield] as const, ["/admin/users", "User Management", Shield] as const] : [])
   ] as const;
 
   return (
-    <aside className="w-full border-b bg-white/95 p-4 shadow-xl shadow-primary/5 backdrop-blur md:min-h-screen md:w-64 md:shrink-0 md:border-b-0 md:border-r">
+    <aside className="portal-sidebar w-full border-b bg-white/95 p-4 shadow-xl shadow-primary/5 backdrop-blur md:min-h-screen md:w-64 md:shrink-0 md:border-b-0 md:border-r">
       <div className="mb-4 flex items-center justify-between gap-3 md:mb-6 md:block md:space-y-3">
         <BrandLogo />
         <div className="text-sm text-muted-foreground">{user.name}</div>

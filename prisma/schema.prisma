@@ -55,6 +55,8 @@ model User {
   dailyCareNotes     DailyCareNote[]
   careAssignments CareClientAccess[]
   careOutcomes CareOutcome[]
+  careHandoffs CareHandoff[]
+  careHandoffAcknowledgements CareHandoffAcknowledgement[]
 }
 
 model WorkShift {
@@ -112,6 +114,50 @@ model Client {
   careDocuments CareDocument[]
   careActions CareAction[]
   careAssignments CareClientAccess[]
+  careProfile CareResidentProfile?
+  careHandoffs CareHandoff[]
+}
+
+model CareResidentProfile {
+  clientId String @id
+  room String @default("")
+  careSummary String @default("")
+  diet String @default("")
+  mobility String @default("")
+  allergies String @default("")
+  fallRisk String @default("UNKNOWN")
+  updatedAt DateTime @updatedAt
+  client Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
+}
+
+model CareHandoff {
+  id String @id @default(cuid())
+  clientId String?
+  staffId String
+  title String
+  body String
+  date String
+  shift String
+  category String
+  followUp Boolean @default(false)
+  resolvedAt DateTime?
+  resolvedBy String?
+  createdAt DateTime @default(now())
+  client Client? @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  staff User @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  acknowledgements CareHandoffAcknowledgement[]
+  @@index([date, clientId])
+  @@index([followUp, resolvedAt])
+}
+
+model CareHandoffAcknowledgement {
+  id String @id @default(cuid())
+  handoffId String
+  userId String
+  createdAt DateTime @default(now())
+  handoff CareHandoff @relation(fields: [handoffId], references: [id], onDelete: Restrict)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@unique([handoffId, userId])
 }
 
 model DailyCareNote {

@@ -6,6 +6,8 @@ import { dateSchema,zoneSchema,timeSchema,dayInZone,suggestionsFromText } from '
 import { storeDocument,documentBytes } from '@/lib/care-documents';
 import { sweepCare } from '@/lib/care-worker';
 import { z } from 'zod';
+import { handoffScope,createHandoff,acknowledgeHandoff,resolveHandoff,saveCareProfile } from '@/lib/care-handoff';
+import { saveResident } from '@/lib/care-residents';
 export const runtime='nodejs';export const dynamic='force-dynamic';
 async function actor(){const user=await getCurrentUser();return user?activeActor(user.id):null;}
 const json=(data:unknown,status=200)=>NextResponse.json(data,{status,headers:{'Cache-Control':'no-store'}});
@@ -16,15 +18,16 @@ export async function GET(request:NextRequest){try{
  const settings=await prisma.careSettings.upsert({where:{id:'facility'},create:{id:'facility'},update:{}});
  const day=dateSchema.parse(request.nextUrl.searchParams.get('date')||dayInZone(new Date(),settings.timezone));
  const {from,to}=await careWindow(day,settings.timezone);await materialize(from,to);
- const [clients,staff,actions,occurrences,documents,notifications]=await Promise.all([
-  prisma.client.findMany({where:clientScope(user),select:{id:true,name:true,clientId:true,careAssignments:{select:{userId:true}}},orderBy:{name:'asc'}}),
+ const [clients,staff,actions,occurrences,documents,notifications,handoffs]=await Promise.all([
+  prisma.client.findMany({where:clientScope(user),select:{id:true,name:true,clientId:true,dob:true,medicaidId:true,authorizationTier:true,updatedAt:true,careProfile:true,careAssignments:{select:{userId:true}}},orderBy:{name:'asc'}}),
   user.role==='SUPER_ADMIN'?prisma.user.findMany({where:{isActive:true},select:{id:true,name:true,role:true}}):Promise.resolve([]),
   prisma.careAction.findMany({where:actionScope(user),include:{client:{select:{name:true}}},orderBy:{createdAt:'desc'}}),
   prisma.careOccurrence.findMany({where:{dueAt:{gte:from,lt:to},action:actionScope(user)},include:{action:{include:{client:{select:{name:true}}}},outcomes:{include:{staff:{select:{name:true}}},orderBy:{recordedAt:'desc'}}},orderBy:{dueAt:'asc'}}),
   prisma.careDocument.findMany({where:{client:clientScope(user)},select:{id:true,title:true,kind:true,documentDate:true,receivedAt:true,status:true,extractionNote:true,originalName:true,clientId:true,client:{select:{name:true}},suggestions:true},orderBy:{documentDate:'desc'},take:200}),
-  user.role==='SUPER_ADMIN'?prisma.careNotification.findMany({orderBy:{createdAt:'desc'},take:100}):Promise.resolve([])
+  user.role==='SUPER_ADMIN'?prisma.careNotification.findMany({orderBy:{createdAt:'desc'},take:100}):Promise.resolve([]),
+  prisma.careHandoff.findMany({where:{AND:[handoffScope(user),{OR:[{date:day},{followUp:true,resolvedAt:null,date:{lte:day}}]}]},include:{client:{select:{name:true}},staff:{select:{name:true}},acknowledgements:{include:{user:{select:{name:true}}}}},orderBy:{createdAt:'desc'},take:200})
  ]);
- return json({user:{id:user.id,role:user.role},date:day,settings:user.role==='SUPER_ADMIN'?settings:{timezone:settings.timezone},clients,staff,actions,occurrences,documents,notifications});
+ return json({user:{id:user.id,name:user.name,role:user.role},date:day,settings:user.role==='SUPER_ADMIN'?settings:{timezone:settings.timezone},clients,staff,actions,occurrences,documents,notifications,handoffs});
 }catch{return json({error:'Unable to load care records. Check your access and selected date.'},400);}}
 export async function POST(request:NextRequest){try{
  const user=await actor();if(!user)return json({error:'Sign in first.'},401);
@@ -33,6 +36,11 @@ export async function POST(request:NextRequest){try{
  if(request.headers.get('content-type')?.startsWith('multipart/form-data')){const form=await request.formData();const file=form.get('file');if(!file||typeof file==='string')throw new Error('Choose a document.');const id=await storeDocument(user,file,{clientId:String(form.get('clientId')||''),title:String(form.get('title')||''),kind:String(form.get('kind')||''),documentDate:String(form.get('documentDate')||'')});return json({ok:true,id});}
  const body=await request.json();const op=body.op;
  if(op==='approve'){await approveAction(user,body.action);}
+ else if(op==='resident'){const resident=await saveResident(user,body.resident);return json({ok:true,id:resident.id});}
+ else if(op==='handoff'){await createHandoff(user,body.note);}
+ else if(op==='handoffAcknowledge'){await acknowledgeHandoff(user,z.string().parse(body.id));}
+ else if(op==='handoffResolve'){await resolveHandoff(user,z.string().parse(body.id));}
+ else if(op==='careProfile'){await saveCareProfile(user,body.profile);}
  else if(op==='outcome'){const data=z.object({id:z.string(),version:z.number().int().min(1),outcome:z.string(),note:z.string().max(4000),occurredAt:z.string()}).parse(body);await recordOutcome(user,data);}
  else if(op==='stop'){admin(user);await stopAction(user,z.string().parse(body.id));}
  else if(op==='asNeeded'){await requestAsNeeded(user,z.string().parse(body.id));}
