@@ -33,7 +33,7 @@ export async function POST(request:NextRequest){try{
  const user=await actor();if(!user)return json({error:'Sign in first.'},401);
  const allowed=new URL(process.env.NEXTAUTH_URL||request.nextUrl.origin).origin;if(request.headers.get('origin')!==allowed)return json({error:'Invalid request origin.'},403);
  if(Number(request.headers.get('content-length')||0)>11*1024*1024)return json({error:'Upload limit is 10 MB.'},413);
- if(request.headers.get('content-type')?.startsWith('multipart/form-data')){const form=await request.formData();const file=form.get('file');if(!file||typeof file==='string')throw new Error('Choose a document.');const id=await storeDocument(user,file,{clientId:String(form.get('clientId')||''),title:String(form.get('title')||''),kind:String(form.get('kind')||''),documentDate:String(form.get('documentDate')||'')});return json({ok:true,id});}
+ if(request.headers.get('content-type')?.startsWith('multipart/form-data')){const form=await request.formData();const file=form.get('file');if(!file||typeof file==='string')throw new Error('Choose a document.');const id=await storeDocument(user,file,{clientId:String(form.get('clientId')||''),kind:String(form.get('kind')||''),documentDate:String(form.get('documentDate')||'')});return json({ok:true,id});}
  const body=await request.json();const op=body.op;
  if(op==='approve'){await approveAction(user,body.action);}
  else if(op==='resident'){const resident=await saveResident(user,body.resident);return json({ok:true,id:resident.id});}

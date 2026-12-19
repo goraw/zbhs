@@ -33,9 +33,10 @@ export async function extractDocument(key:string,mime:string){
  }
  return {text:'',note:'Automatic extraction unavailable or no readable text. Add a verified transcript or configure local Poppler/Tesseract tools. No care task was activated.'};
 }
-export async function storeDocument(actor:Actor,file:File,fields:{clientId:string;title:string;kind:string;documentDate:string}){
+export async function storeDocument(actor:Actor,file:File,fields:{clientId:string;title?:string;kind:string;documentDate:string}){
  if(!file.size||file.size>10*1024*1024)throw new Error('Choose a file up to 10 MB.');dateSchema.parse(fields.documentDate);
- if(!fields.title.trim()||fields.title.length>160||!['ASSESSMENT','PCP','PRESCRIPTION','AFTER_VISIT','DOCTOR_NOTE','FAX','OTHER'].includes(fields.kind))throw new Error('Choose document title and type.');
+ const title=fields.title?.trim()||fields.kind.replaceAll('_',' ');
+ if(title.length>160||!['ASSESSMENT','PCP','PRESCRIPTION','AFTER_VISIT','DOCTOR_NOTE','FAX','OTHER'].includes(fields.kind))throw new Error('Choose a valid document type.');
  await prisma.$transaction(tx=>checkClient(tx,actor,fields.clientId));
  const bytes=Buffer.from(await file.arrayBuffer());let ext='',mime='';
  if(bytes.subarray(0,5).toString()==='%PDF-'){ext='pdf';mime='application/pdf';}
@@ -46,7 +47,7 @@ export async function storeDocument(actor:Actor,file:File,fields:{clientId:strin
  const hash=createHash('sha256').update(bytes).digest('hex');if(await prisma.careDocument.findFirst({where:{clientId:fields.clientId,sha256:hash}}))throw new Error('This exact document is already filed for this resident. Review the existing copy.');
  const key=`${randomUUID()}.${ext}`;await mkdir(documentRoot(),{recursive:true,mode:0o700});await writeFile(path.join(documentRoot(),key),bytes,{flag:'wx',mode:0o600});
  let id:string;
- try{const doc=await prisma.$transaction(async tx=>{await checkClient(tx,actor,fields.clientId);const record=await tx.careDocument.create({data:{...fields,title:fields.title.trim(),uploadedBy:actor.id,storageKey:key,originalName:path.basename(file.name).slice(0,200),mime,size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}});await audit(tx,actor,'UPLOAD_CARE_DOCUMENT',record.id);return record;});id=doc.id;}catch(e){await unlink(path.join(documentRoot(),key));throw e;}
+ try{const doc=await prisma.$transaction(async tx=>{await checkClient(tx,actor,fields.clientId);const record=await tx.careDocument.create({data:{...fields,title,uploadedBy:actor.id,storageKey:key,originalName:path.basename(file.name).slice(0,200),mime,size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}});await audit(tx,actor,'UPLOAD_CARE_DOCUMENT',record.id);return record;});id=doc.id;}catch(e){await unlink(path.join(documentRoot(),key));throw e;}
  return id;
 }
 
