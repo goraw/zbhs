@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 export const templates = [
+  { id: 'MONITORING', title: 'Resident health monitoring', terms: /$^/ },
+  { id: 'WOUND_CARE', title: 'Resident wound care', terms: /$^/ },
   { id: 'MEALS', title: 'Meal preparation / assistance', terms: /\b(meals?|breakfast|lunch|dinner|nutrition|food intake)\b/i },
   { id: 'MEDICATION', title: 'Medication administration', terms: /\b(medication|prescription|administer|tablets?|dosage)\b/i },
   { id: 'ACTIVITY', title: 'Activities and engagement', terms: /\b(activities|activity|recreation|engagement)\b/i },
@@ -13,7 +15,7 @@ export function validDate(value: string) { return /^20\d{2}-\d{2}-\d{2}$/.test(v
 export const dateSchema=z.string().refine(v=>{try{return validDate(v);}catch{return false;}},'Choose a valid date between 2000 and 2099.');
 export const timeSchema=z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const zoneSchema=z.string().max(80).refine(v=>{try{new Intl.DateTimeFormat('en-US',{timeZone:v});return true;}catch{return false;}},'Invalid timezone');
-export const actionSchema=z.object({clientId:z.string().nullable().optional(),documentId:z.string().nullable().optional(),suggestionId:z.string().nullable().optional(),title:z.string().trim().min(3).max(160),instructions:z.string().trim().min(5).max(4000),category:z.enum(['MEALS','MEDICATION','ACTIVITY','PERSONAL','MOBILITY','APPOINTMENT','OTHER']),frequency:z.enum(['HOURLY','DAILY','WEEKLY','MONTHLY','ONCE','AS_NEEDED']),intervalHours:z.coerce.number().int().min(1).max(24).default(1),localTime:timeSchema,timezone:zoneSchema,startDate:dateSchema,endDate:dateSchema.nullable().optional(),graceMinutes:z.coerce.number().int().min(0).max(1440).default(30),critical:z.boolean().default(false),assignedTo:z.string().nullable().optional(),medicationConfirmed:z.boolean().default(false)}).refine(d=>!d.endDate||d.endDate>=d.startDate,'End date must follow start date.').refine(d=>d.category!=='MEDICATION'||!!d.clientId&&!!d.documentId&&d.medicationConfirmed,'Medication tasks require a resident, source document and explicit reconciliation confirmation.');
+export const actionSchema=z.object({clientId:z.string().nullable().optional(),documentId:z.string().nullable().optional(),suggestionId:z.string().nullable().optional(),title:z.string().trim().min(3).max(160),instructions:z.string().trim().min(5).max(4000),category:z.enum(['MONITORING','WOUND_CARE','MEALS','MEDICATION','ACTIVITY','PERSONAL','MOBILITY','APPOINTMENT','OTHER']),frequency:z.enum(['HOURLY','DAILY','WEEKLY','MONTHLY','ONCE','AS_NEEDED']),intervalHours:z.coerce.number().int().min(1).max(24).default(1),localTime:timeSchema,timezone:zoneSchema,startDate:dateSchema,endDate:dateSchema.nullable().optional(),graceMinutes:z.coerce.number().int().min(0).max(1440).default(30),critical:z.boolean().default(false),assignedTo:z.string().nullable().optional(),medicationConfirmed:z.boolean().default(false),specializedCareConfirmed:z.boolean().default(false)}).refine(d=>!d.endDate||d.endDate>=d.startDate,'End date must follow start date.').refine(d=>d.category!=='MEDICATION'||!!d.clientId&&!!d.documentId&&d.medicationConfirmed,'Medication tasks require a resident, source document and explicit reconciliation confirmation.').refine(d=>!['MONITORING','WOUND_CARE'].includes(d.category)||!!d.clientId&&!!d.documentId&&d.specializedCareConfirmed,'Monitoring and wound care require a resident, source document, and confirmation of the instructions and authorized provider.');
 export function dayInZone(at:Date,zone:string){ const p=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(at); const get=(k:string)=>p.find(x=>x.type===k)!.value;return `${get('year')}-${get('month')}-${get('day')}`; }
 export function addDays(day:string,n:number){const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
 function localStamp(at:Date,zone:string){const parts=new Intl.DateTimeFormat('sv-SE',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(at);const v=(k:string)=>parts.find(p=>p.type===k)!.value;return `${v('year')}-${v('month')}-${v('day')}T${v('hour')}:${v('minute')}`;}
@@ -54,14 +56,4 @@ export function dueTimes(action:ScheduledAction,from:Date,to:Date){
   }
   return result;
 }
-export function suggestionsFromText(text:string){
-  const result:{template:string;excerpt:string;page:number|null;proposedFrequency:string|null}[]=[];
-  const pages=text.split('\f');pages.forEach((page,index)=>{
-    for(const excerpt of page.split(/\n\s*\n|(?<=[.!?])\s+/).map(s=>s.trim()).filter(Boolean)){
-      for(const template of templates){if(!template.terms.test(excerpt))continue;
-        const proposedFrequency=/\bhourly\b|every \d+ hours?\b/i.test(excerpt)?'HOURLY':/\bdaily\b|every day\b/i.test(excerpt)?'DAILY':/\bweekly\b|every week\b/i.test(excerpt)?'WEEKLY':/\bmonthly\b|every month\b/i.test(excerpt)?'MONTHLY':null;
-        if(result.length<100&&!result.some(s=>s.template===template.id&&s.excerpt===excerpt.slice(0,1200)))result.push({template:template.id,excerpt:excerpt.slice(0,1200),page:pages.length>1?index+1:null,proposedFrequency});
-      }
-    }
-  });return result;
-}
+export { suggestionsFromText, instructionDetails } from './care-extraction';

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { prisma } from '../lib/prisma';
 import { approveAction,materialize,recordOutcome,stopAction,requestAsNeeded,clientScope } from '../lib/care-service';
 import { sweepCare,deliverCareNotifications } from '../lib/care-worker';
-import { storeDocument,processPendingDocuments } from '../lib/care-documents';
+import { storeDocument,processPendingDocuments,rescanDocumentSuggestions } from '../lib/care-documents';
 import { saveResident } from '../lib/care-residents';
 import { createHandoff,acknowledgeHandoff,resolveHandoff,saveCareProfile,handoffScope } from '../lib/care-handoff';
 async function main(){
@@ -30,7 +30,7 @@ async function main(){
  assert.ok((await prisma.careHandoff.findUniqueOrThrow({where:{id:handoff.id}})).resolvedAt);
  await assert.rejects(resolveHandoff(admin,handoff.id),/already/);
 
- const doc=await storeDocument(staff,new File(['Assist with bathing daily.\n\nMedication instructions need review.'],'assessment.txt',{type:'text/plain'}),{clientId:resident.id,title:'Synthetic assessment',kind:'ASSESSMENT',documentDate:'2026-12-15'});
+ const doc=await storeDocument(staff,new File(['Assist with bathing daily.\n\nAdminister the prescribed medication daily as ordered.'],'assessment.txt',{type:'text/plain'}),{clientId:resident.id,title:'Synthetic assessment',kind:'ASSESSMENT',documentDate:'2026-12-15'});
  await assert.rejects(storeDocument(other,new File(['A private resident document'],'private.txt'),{clientId:resident.id,title:'Private',kind:'PCP',documentDate:'2026-12-15'}),/assigned/);
  assert.equal(await prisma.careSuggestion.count({where:{documentId:doc}}),0);await processPendingDocuments(1);assert.equal(await prisma.careSuggestion.count({where:{documentId:doc}}),2);assert.equal(await prisma.careAction.count(),0);
  const now=new Date();const input={clientId:resident.id,title:'Synthetic personal care',instructions:'Reviewed synthetic instructions only.',category:'PERSONAL',frequency:'DAILY',localTime:'00:00',timezone:'UTC',startDate:now.toISOString().slice(0,10),critical:true,assignedTo:staff.id};
@@ -38,6 +38,20 @@ async function main(){
  const suggestion=await prisma.careSuggestion.findFirstOrThrow({where:{documentId:doc,template:'PERSONAL'}});
  const action=await approveAction(admin,{...input,documentId:doc,suggestionId:suggestion.id});
  await assert.rejects(approveAction(admin,{...input,documentId:doc,suggestionId:suggestion.id}),/already/);
+ await assert.rejects(rescanDocumentSuggestions(staff,doc),/Administrator/);
+ await rescanDocumentSuggestions(admin,doc);await rescanDocumentSuggestions(admin,doc);
+ assert.equal((await prisma.careSuggestion.findUniqueOrThrow({where:{id:suggestion.id}})).status,'APPROVED');
+ assert.equal(await prisma.careSuggestion.count({where:{documentId:doc,status:'PENDING'}}),1);
+ assert.equal((await prisma.careAction.findUniqueOrThrow({where:{id:action.id}})).suggestionId,suggestion.id);
+ const woundDoc=await storeDocument(staff,new File(['Perform wound care daily. Only the designated care provider may change the dressing.'],'wound.txt'),{clientId:resident.id,kind:'PCP',documentDate:'2026-12-15'});
+ await processPendingDocuments(1);
+ const woundSuggestion=await prisma.careSuggestion.findFirstOrThrow({where:{documentId:woundDoc,template:'WOUND_CARE'}});
+ const woundInput={...input,critical:false,title:'Resident wound care',instructions:woundSuggestion.excerpt,category:'WOUND_CARE',documentId:woundDoc,suggestionId:woundSuggestion.id,specializedCareConfirmed:true};
+ await assert.rejects(approveAction(admin,{...woundInput,assignedTo:null}),/designated/);
+ await assert.rejects(approveAction(admin,{...woundInput,category:'OTHER'}),/clinical category/);
+ await assert.rejects(approveAction(admin,{...woundInput,specializedCareConfirmed:false}),/confirmation/);
+ await approveAction(admin,woundInput);
+
  await assert.rejects(approveAction(admin,{...input,clientId:privateClient.id,assignedTo:null,documentId:doc}),/document/);
  const from=new Date(now.toISOString().slice(0,10)+'T00:00:00Z'),to=new Date(+from+86400000);
  await materialize(from,to);await materialize(from,to);assert.equal(await prisma.careOccurrence.count({where:{actionId:action.id}}),1);

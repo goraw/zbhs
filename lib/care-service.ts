@@ -1,5 +1,6 @@
 import { prisma } from './prisma';
 import { actionSchema, dueTimes, addDays, dayInZone, localInstant } from './care';
+import { instructionDetails } from './care-extraction';
 import type { Prisma } from '@prisma/client';
 
 export type Actor={id:string;role:string};
@@ -11,14 +12,15 @@ export async function checkClient(tx:Prisma.TransactionClient,actor:Actor,client
 export async function audit(tx:Prisma.TransactionClient,actor:Actor,action:string,id:string){await tx.auditLog.create({data:{userId:actor.id,action,details:`Care management record ${id}.`}});}
 export async function approveAction(actor:Actor,input:unknown){admin(actor);const data=actionSchema.parse(input);
  const today=dayInZone(new Date(),data.timezone);
+ if(instructionDetails(data.instructions).requiresDesignatedProvider&&!data.assignedTo)throw new Error('Choose the designated staff member and verify their authorization against the source before approval.');
  if(data.frequency==='ONCE'&&data.startDate<today)throw new Error('One-time care must be scheduled today or later. Use the existing notes workflow for historical care.');
  if(data.endDate&&data.endDate<today)throw new Error('The care action end date has already passed.');
  return prisma.$transaction(async tx=>{
   if(data.clientId)await checkClient(tx,actor,data.clientId);
   if(data.assignedTo){const staff=await tx.user.findFirst({where:{id:data.assignedTo,isActive:true}});if(!staff)throw new Error('Choose an active staff member.');if(data.clientId&&staff.role!=='SUPER_ADMIN'&&!await tx.careClientAccess.findUnique({where:{clientId_userId:{clientId:data.clientId,userId:data.assignedTo}}}))throw new Error('Assign this staff member to the resident first.');}
   if(data.documentId){const doc=await tx.careDocument.findUnique({where:{id:data.documentId}});if(!doc||doc.clientId!==data.clientId)throw new Error('Source document must belong to this resident.');}
-  if(data.suggestionId){const suggestion=await tx.careSuggestion.findUnique({where:{id:data.suggestionId}});if(!suggestion||suggestion.documentId!==data.documentId||suggestion.status!=='PENDING')throw new Error('This suggestion has already been reviewed or is invalid.');const changed=await tx.careSuggestion.updateMany({where:{id:suggestion.id,status:'PENDING'},data:{status:'APPROVED',reviewedBy:actor.id,reviewedAt:new Date()}});if(!changed.count)throw new Error('Suggestion changed; reload.');}
-  const {medicationConfirmed,...values}=data;void medicationConfirmed;
+  if(data.suggestionId){const suggestion=await tx.careSuggestion.findUnique({where:{id:data.suggestionId}});if(!suggestion||suggestion.documentId!==data.documentId||suggestion.status!=='PENDING')throw new Error('This suggestion has already been reviewed or is invalid.');if(['MONITORING','WOUND_CARE'].includes(suggestion.template)&&data.category!==suggestion.template)throw new Error('Keep the clinical category from this source instruction.');if(instructionDetails(suggestion.excerpt).requiresDesignatedProvider&&!data.assignedTo)throw new Error('Choose the designated staff member and verify their authorization against the source before approval.');const changed=await tx.careSuggestion.updateMany({where:{id:suggestion.id,status:'PENDING'},data:{status:'APPROVED',reviewedBy:actor.id,reviewedAt:new Date()}});if(!changed.count)throw new Error('Suggestion changed; reload.');}
+  const {medicationConfirmed,specializedCareConfirmed,...values}=data;void medicationConfirmed;void specializedCareConfirmed;
   const action=await tx.careAction.create({data:{...values,clientId:data.clientId||null,documentId:data.documentId||null,suggestionId:data.suggestionId||null,assignedTo:data.assignedTo||null,approvedBy:actor.id}});
   await audit(tx,actor,'APPROVE_CARE_ACTION',action.id);return action;
  });

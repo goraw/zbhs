@@ -5,7 +5,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { prisma } from './prisma';
-import { checkClient,audit,type Actor } from './care-service';
+import { checkClient,audit,admin,type Actor } from './care-service';
 import { dateSchema,suggestionsFromText } from './care';
 const exec=promisify(execFile);
 // Document converters do not inherit authentication or email credentials.
@@ -64,4 +64,21 @@ export async function processPendingDocuments(limit=1){
   await prisma.$transaction(async tx=>{const updated=await tx.careDocument.updateMany({where:{id:doc.id,status:'EXTRACTING',extractionStartedAt:started},data:{text:extraction.text,extractionNote:extraction.note,status:extraction.text?'REVIEW_READY':'NEEDS_TEXT'}});if(updated.count&&extraction.text)await tx.careSuggestion.createMany({data:suggestionsFromText(extraction.text).map(s=>({...s,documentId:doc.id}))});});processed++;
  }
  return processed;
+}
+
+// Refresh only unreviewed suggestions. Source text, reviewed decisions and care
+// actions stay intact, including documents already referenced by approved care.
+export async function rescanDocumentSuggestions(actor:Actor,id:string){
+ admin(actor);
+ await prisma.$transaction(async tx=>{
+  const doc=await tx.careDocument.findUniqueOrThrow({where:{id},include:{suggestions:true}});
+  await checkClient(tx,actor,doc.clientId);
+  if(['PROCESSING','EXTRACTING'].includes(doc.status))throw new Error('Wait for document text extraction to finish.');
+  if(!doc.text.trim())throw new Error('Add text verified against the original document before scanning.');
+  const reviewed=doc.suggestions.filter(s=>s.status!=='PENDING');
+  const candidates=suggestionsFromText(doc.text).filter(s=>!reviewed.some(r=>r.template===s.template&&r.excerpt===s.excerpt));
+  await tx.careSuggestion.deleteMany({where:{documentId:id,status:'PENDING'}});
+  await tx.careSuggestion.createMany({data:candidates.map(s=>({...s,documentId:id}))});
+  await audit(tx,actor,'RESCAN_RESIDENT_INSTRUCTIONS',id);
+ });
 }
